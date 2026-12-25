@@ -2,7 +2,7 @@
 // - particles: one full-screen canvas that runs only while something is flying, then stops drawing
 //     salvage (a mission job): welding sparks and scrap bits fly off the job bar
 //     reveal (a new card): a burst in the card's rarity colour; Chrome, Gold and Prism hit harder
-//     crate, impact (the battle result), weld (bolt-on), coins (daily scrap run), level up
+//     crate, land (a Titan joins a fight), impact (the battle result), weld (bolt-on), coins (daily scrap run), level up
 // - glow: soft light added on the canvas ("lighter" blending), plus CSS glows in style.css (lead Titan, card rays)
 // - shake: a short shake of the screen and the open sheet at big moments (battle result, rare card, level up)
 // - background: junk heaps drifting at two speeds and rising embers behind everything (parallax on scroll too)
@@ -166,6 +166,14 @@ function impact(win, big) {
     }
   }, 180);
 }
+// A Titan steps into the fight: dust kicks up at its feet. A boss lands hard enough to shake the screen.
+function land(el, heavy) {
+  const b = box(el);
+  if (!b) return;
+  const x = b.left + b.width / 2, y = b.top + b.height * 0.82;
+  spray(x, y, { kind: 'dot', n: heavy ? 22 : 7, dir: -Math.PI / 2, spread: 2.8, speed: heavy ? 300 : 150, r: heavy ? 3 : 2, g: 500, colors: ['#b3a690', '#7d6a58', '#ffc04d'], life: 0.45 });
+  if (heavy) { ring(x, y, b.width * 0.9, '#ffb07a', 0.45, 5); shake(0.6); }
+}
 // Bolt-on: a shower of welding sparks over the Titan being levelled.
 function weld(el) {
   const b = box(el);
@@ -252,6 +260,6 @@ function background() {
 const safe = fn => (...a) => { try { return fn(...a); } catch (e) { /* an effect never stops the game */ } };
 export const FX = {
   salvage: safe(salvage), reveal: safe(reveal), crate: safe(crate), impact: safe(impact), weld: safe(weld),
-  coins: safe(coins), levelUp: safe(levelUp), shake: safe(shake), background: safe(background),
+  coins: safe(coins), levelUp: safe(levelUp), land: safe(land), shake: safe(shake), background: safe(background),
   get live() { return parts.length; },
 };

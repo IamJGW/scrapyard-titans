@@ -292,21 +292,68 @@ function weaken(list, fired) {
   return Math.min(50, w) / 100;
 }
 
+// How one side's total is reached, as steps that add up exactly to it (the battle screen plays them in order):
+//   base    one per Titan: its Attack or Defense
+//   type    the type bonus, with what each Titan gained (attackers only)
+//   boost   one per boost ability that fired, with what each Titan it reaches gained
+// (weaken steps are added by resolve, because they come from the other side). Rounding stays per Titan, as before.
+function sideSteps(list, typeMult, mult, fired) {
+  const steps = list.map((c, i) => ({ k: 'base', i, add: c.value }));
+  const typed = list.map((c, i) => Math.round(c.value * typeMult[i]));
+  const totals = list.map((c, i) => Math.round(c.value * typeMult[i] * mult[i]));
+  const tp = list.map((c, i) => [i, typed[i] - c.value]).filter(x => x[1]);
+  if (tp.length) steps.push({ k: 'type', pct: S.type_bonus_pct, add: tp.reduce((s, x) => s + x[1], 0), per: tp });
+  const boosters = list.map((c, i) => i).filter(i => fired[i] && TITAN[list[i].id].ability.effect === 'boost');
+  const per = boosters.map(() => []);
+  list.forEach((d, j) => {
+    const reach = boosters.filter(i => { const a = TITAN[list[i].id].ability; return a.target === 'all' || (a.target === 'self' && i === j) || a.target === d.type; });
+    if (!reach.length) return;
+    const gain = totals[j] - typed[j], pctSum = reach.reduce((s, i) => s + TITAN[list[i].id].ability.pct, 0);
+    let left = gain;
+    reach.forEach((i, n) => {   // a Titan lifted by two abilities: split its gain by their sizes, the last takes the rounding
+      const part = n === reach.length - 1 ? left : Math.round(gain * TITAN[list[i].id].ability.pct / pctSum);
+      left -= part;
+      per[boosters.indexOf(i)].push([j, part]);
+    });
+  });
+  boosters.forEach((i, n) => {
+    const a = TITAN[list[i].id].ability;
+    steps.push({ k: 'boost', i, name: a.name, pct: a.pct, add: per[n].reduce((s, x) => s + x[1], 0), per: per[n] });
+  });
+  return { steps, totals };
+}
+
+// The other side's weaken abilities take `loss` off a total: one step each, split by their sizes.
+function weakenSteps(steps, loss, others, fired) {
+  const ws = others.map((c, i) => i).filter(i => fired[i] && TITAN[others[i].id].ability.effect === 'weaken');
+  const pctSum = ws.reduce((s, i) => s + TITAN[others[i].id].ability.pct, 0);
+  let left = loss;
+  ws.forEach((i, n) => {
+    const a = TITAN[others[i].id].ability;
+    const part = n === ws.length - 1 ? left : Math.round(loss * a.pct / pctSum);
+    left -= part;
+    steps.push({ k: 'weaken', from: i, name: a.name, pct: a.pct, add: -part });
+  });
+}
+
 // Attackers' Attack against defenders' Defense. `leadType` is the defending lead Titan's type.
+// steps.attack and steps.defense list how each total is built; each list adds up to its total.
 export function resolve(st, atk, def, opts = {}) {
   const leadType = opts.leadType ?? (def[0] && def[0].type);
   const firedA = rollAbilities(st, atk, 'attack');
   const firedD = rollAbilities(st, def, 'defense');
   const mA = applyBoosts(atk, firedA), mD = applyBoosts(def, firedD);
-  const atkCards = atk.map((c, i) => {
-    const bonus = beats(c.type, leadType) ? 1 + S.type_bonus_pct / 100 : 1;
-    return { ...c, bonus: bonus > 1, fired: firedA[i], total: Math.round(c.value * bonus * mA[i]) };
-  });
-  const defCards = def.map((c, i) => ({ ...c, fired: firedD[i], total: Math.round(c.value * mD[i]) }));
+  const typeMult = atk.map(c => (beats(c.type, leadType) ? 1 + S.type_bonus_pct / 100 : 1));
+  const sA = sideSteps(atk, typeMult, mA, firedA), sD = sideSteps(def, def.map(() => 1), mD, firedD);
+  const atkCards = atk.map((c, i) => ({ ...c, bonus: typeMult[i] > 1, fired: firedA[i], total: sA.totals[i] }));
+  const defCards = def.map((c, i) => ({ ...c, fired: firedD[i], total: sD.totals[i] }));
   const wA = weaken(atk, firedA), wD = weaken(def, firedD);
-  const attack = Math.round(atkCards.reduce((s, c) => s + c.total, 0) * (1 - wD));
-  const defense = Math.round(defCards.reduce((s, c) => s + c.total, 0) * (1 - wA));
-  return { win: attack > defense, attack, defense, atkCards, defCards, weakenA: wA, weakenD: wD };
+  const sumA = sA.totals.reduce((s, v) => s + v, 0), sumD = sD.totals.reduce((s, v) => s + v, 0);
+  const attack = Math.round(sumA * (1 - wD));
+  const defense = Math.round(sumD * (1 - wA));
+  weakenSteps(sA.steps, sumA - attack, def, firedD);
+  weakenSteps(sD.steps, sumD - defense, atk, firedA);
+  return { win: attack > defense, attack, defense, atkCards, defCards, weakenA: wA, weakenD: wD, leadType, steps: { attack: sA.steps, defense: sD.steps } };
 }
 
 export function deckSide(st, uids, stat) {
@@ -424,6 +471,7 @@ export function fightBoss(st, areaId, now) {
   // the boss has no ability; resolve() would roll the boss Titan's, so build it by hand
   const r = resolve(st, deckSide(st, st.attackDeck, 'attack'), [], { leadType: a.bossType });
   r.defense = a.bossDefense; r.defCards = boss; r.win = r.attack > r.defense;
+  r.steps.defense = [{ k: 'base', i: 0, add: a.bossDefense }];
   r.ok = true; r.xp = a.bossEnergy * S.xp_per_energy; r.coins = 0; r.scrap = 0; r.card = null; r.unlocked = null;
   if (r.win) {
     if (!s.boss) {

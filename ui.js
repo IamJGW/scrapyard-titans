@@ -1,6 +1,7 @@
 // Scrapyard Titans: the phone screens. Rules live in game.js; this file draws them and handles taps.
 import * as G from './game.js';
-import { titanSvg, bossSvg, TYPE_ICON, FINISH } from './art.js';
+import { TYPE_ICON, FINISH } from './art.js';
+import { titanPic, bossPic, icons, flatFallback } from './art3d.js';
 import { FX } from './fx.js';
 
 const C = G.C, S = C.settings, T = G.TITAN;
@@ -34,42 +35,55 @@ function cardHtml(c, opts = {}) {
   const t = T[c.id], s = G.stats(c);
   const cls = ['card', 'r-' + t.rarity, 't-' + t.type, c.mk2 ? 'mk2' : '', opts.sel ? 'sel' : '', opts.dim ? 'dim' : '', opts.small ? 'small' : ''].join(' ');
   const tag = opts.tag ? `<b class="tag">${esc(opts.tag)}</b>` : '';
+  const pips = '<i></i>'.repeat(C.rarityOrder.indexOf(t.rarity) + 1);
   return `<div class="${cls}" ${opts.act ? `data-act="${opts.act}" data-uid="${c.uid}"` : ''}>
-    <div class="art">${titanSvg(t, { mk2: c.mk2, bg: true })}</div>${tag}
+    <div class="art">${titanPic(t, { mk2: c.mk2, bg: true })}<span class="ty">${TYPE_ICON[t.type]}</span><span class="cost">¢${s.cost}</span></div>${tag}
     <div class="cname">${esc(t.name)}${c.mk2 ? ' <i>Mk II</i>' : ''}</div>
-    <div class="cstats"><span class="ty">${TYPE_ICON[t.type]}</span>${opts.only !== 'defense' ? `<span>⚔️${fmt(s.attack)}</span>` : ''}${opts.only !== 'attack' ? `<span>🛡️${fmt(s.defense)}</span>` : ''}</div>
-    <div class="clv">Lv ${c.level}/${s.maxLevel}${opts.only ? '' : ' · ' + t.rarity} · ¢${s.cost}</div>
+    <div class="pips">${pips}</div>
+    <div class="cstats">${opts.only !== 'defense' ? `<span>⚔️${fmt(s.attack)}</span>` : ''}${opts.only !== 'attack' ? `<span>🛡️${fmt(s.defense)}</span>` : ''}</div>
+    <div class="clv"><i style="width:${Math.round(100 * c.level / s.maxLevel)}%"></i><span>Lv ${c.level}/${s.maxLevel}${opts.only ? '' : ' · ' + t.rarity}</span></div>
   </div>`;
 }
 
 function rivalCard(id, level, mk2) { return cardHtml({ uid: 0, id, level, mk2 }, { small: true }); }
 
+// The top bar is built once, then only its numbers change each second (so its pictures are never redrawn).
 function bar() {
-  if (!st) { $('#bar').innerHTML = ''; return; }
+  const el = $('#bar');
+  if (!st) { el.innerHTML = ''; return; }
   const t = now();
-  const need = G.xpToNext(st.level);
   const eNext = G.nextIn(st, 'energy', t), sNext = G.nextIn(st, 'stamina', t);
-  $('#bar').innerHTML = `
-    <div class="lv" data-act="levelup"><b>Lv ${st.level}</b>${st.points ? '<em>+' + st.points + '</em>' : ''}<div class="xp"><i style="width:${Math.min(100, 100 * st.xp / need)}%"></i></div></div>
-    <div class="res en"><b>⚡ ${st.energy}/${st.energyMax}</b><small>${eNext ? '+1 in ' + timeLeft(eNext) : 'full'}</small></div>
-    <div class="res sta"><b>💪 ${st.stamina}/${st.staminaMax}</b><small>${sNext ? '+1 in ' + timeLeft(sNext) : 'full'}</small></div>
-    <div class="res money"><b>🪙 ${fmt(st.coins)}</b><small>🔩 ${st.scrap} scrap</small></div>
-    ${st.fast ? '<div class="fast">FAST CLOCK</div>' : ''}`;
+  const pct = (a, b) => Math.min(100, Math.round(100 * a / b)) + '%';
+  const text = { lv: String(st.level), pts: st.points ? '+' + st.points : '', en: `${st.energy}/${st.energyMax}`, enT: eNext ? '+1 in ' + timeLeft(eNext) : 'full',
+    sta: `${st.stamina}/${st.staminaMax}`, staT: sNext ? '+1 in ' + timeLeft(sNext) : 'full', coins: fmt(st.coins), scrap: String(st.scrap) };
+  const wide = { xp: pct(st.xp, G.xpToNext(st.level)), enB: pct(st.energy, st.energyMax), staB: pct(st.stamina, st.staminaMax) };
+  const find = k => (el.querySelector ? el.querySelector(`[data-b="${k}"]`) : null);
+  if (!find('lv') || !!find('fast') !== !!st.fast) {
+    el.innerHTML = icons(`
+    <div class="lv" data-act="levelup"><b data-b="lv">${text.lv}</b><em data-b="pts">${text.pts}</em><small>Level</small><div class="xp"><i data-b="xp" style="width:${wide.xp}"></i></div></div>
+    <div class="res en">🔋<div><b data-b="en">${text.en}</b><small data-b="enT">${text.enT}</small><div class="meter"><i data-b="enB" style="width:${wide.enB}"></i></div></div></div>
+    <div class="res sta">💪<div><b data-b="sta">${text.sta}</b><small data-b="staT">${text.staT}</small><div class="meter"><i data-b="staB" style="width:${wide.staB}"></i></div></div></div>
+    <div class="res money"><span>🪙<b data-b="coins">${text.coins}</b></span><span>🔩<b data-b="scrap">${text.scrap}</b></span></div>
+    ${st.fast ? '<div class="fast" data-b="fast">FAST CLOCK</div>' : ''}`);
+    return;
+  }
+  for (const k in text) { const n = find(k); if (n && n.textContent !== text[k]) n.textContent = text[k]; }
+  for (const k in wide) { const n = find(k); if (n && n.style.width !== wide[k]) n.style.width = wide[k]; }
 }
 
 function toast(msg) {
   const el = $('#toast');
-  el.innerHTML = msg; el.hidden = false;
+  el.innerHTML = icons(msg); el.hidden = false;
   clearTimeout(toast.t); toast.t = setTimeout(() => { el.hidden = true; }, 2200);
 }
 
 function modal(html, cls = '') {
   const m = $('#modal');
-  m.innerHTML = `<div class="sheet ${cls}">${html}</div>`;
+  m.innerHTML = `<div class="sheet ${cls}">${icons(html)}</div>`;
   m.hidden = false;
 }
 function closeModal() {
-  $('#modal').hidden = true; $('#modal').innerHTML = '';
+  $('#modal').hidden = true; $('#modal').innerHTML = ''; clashSkip = null;
   if (pendingUps.length) setTimeout(() => { if ($('#modal').hidden) showLevelUp(); }, 150);
 }
 
@@ -90,7 +104,7 @@ function showLevelUp() {
 function pointsHtml() {
   if (!st.points) return '';
   return `<div class="points"><p>You have <b>${st.points}</b> point${st.points > 1 ? 's' : ''} to spend:</p>
-    <button data-act="point" data-what="energy">+1 max energy ⚡ (${st.energyMax})</button>
+    <button data-act="point" data-what="energy">+1 max energy 🔋 (${st.energyMax})</button>
     <button data-act="point" data-what="stamina">+1 max stamina 💪 (${st.staminaMax})</button></div>`;
 }
 
@@ -120,10 +134,10 @@ screens.home = () => {
   const ready2 = G.mk2Ready(st);
   const area = C.areas.filter(a => st.areas[a.id].open).pop();
   return `<section class="home">
-    <div class="hero">${lead ? `<div class="leadart">${titanSvg(T[lead.id], { mk2: lead.mk2, bg: true })}</div>
-      <div><p class="kicker">Your lead Titan</p><h2>${esc(T[lead.id].name)}${lead.mk2 ? ' Mk II' : ''}</h2><p class="line">“${esc(T[lead.id].line)}”</p>
-      <p class="muted">Rank points: <b>${st.rank}</b> · Titans: <b>${st.cards.length}</b> · Seen: <b>${Object.keys(st.seen).length}/${C.titans.length}</b></p></div>` : '<p>No Titans in your attack deck.</p>'}
+    <div class="hero">${lead ? `<div class="leadart">${titanPic(T[lead.id], { mk2: lead.mk2, bg: true })}</div>
+      <div class="herotext"><p class="kicker">Your lead Titan</p><h2>${esc(T[lead.id].name)}${lead.mk2 ? ' Mk II' : ''}</h2><p class="line">“${esc(T[lead.id].line)}”</p></div>` : '<p>No Titans in your attack deck.</p>'}
     </div>
+    <div class="tiles"><div><b>${st.rank}</b><small>Rank points</small></div><div><b>${st.cards.length}</b><small>Titans</small></div><div><b>${Object.keys(st.seen).length}/${C.titans.length}</b><small>Seen</small></div></div>
     ${st.points ? `<div class="panel hot" data-act="levelup">You have <b>${st.points}</b> level-up point${st.points > 1 ? 's' : ''} to spend. Tap here.</div>` : ''}
     ${ready2.length ? `<div class="panel hot" data-act="goto" data-tab="titans" data-sub="bolt">⭐ A Mk II is ready to bolt together! Tap here.</div>` : ''}
     <div class="panel"><h3>Daily scrap run</h3><div class="track">${track}</div>
@@ -132,7 +146,7 @@ screens.home = () => {
     <div class="panel"><h3>While you were away</h3>${st.defense.log.length ? `<ul class="log">${st.defense.log.slice(0, 5).map(e =>
       `<li class="${e.held ? 'win' : 'loss'}${e.seen ? '' : ' fresh'}">${esc(e.member)} of ${esc(e.gang)} raided your yard: ${e.held ? `your defense held (+${e.coins}🪙 +${e.scrap}🔩)` : 'they got past your defense deck'}</li>`).join('')}</ul>` : '<p class="muted">Quiet so far. Rival gangs test your defense deck while you are away.</p>'}
       ${unseen.length ? '' : ''}</div>
-    <p class="center"><button class="ghost" data-act="settings">⚙️ Settings and save code</button></p>
+    <p class="center"><button class="ghost" data-act="settings">🔧 Settings and save code</button></p>
   </section>`;
 };
 
@@ -151,16 +165,16 @@ screens.missions = () => {
     return `<div class="job" id="job-${j.id}">
       <div class="jinfo"><b>${esc(j.name)}</b><span class="stars" title="${ranks[js.rank] || 'Not done yet'}">${stars}</span>
         <div class="jbar"><i style="width:${js.p}%"></i></div>
-        <small>⚡${j.energy} · +${j.energy * S.xp_per_energy} XP · +${j.coins}🪙 · may find <span class="drop">${esc(T[j.drop].name)}</span></small></div>
-      <button class="go ${can ? '' : 'off'}" data-act="job" data-job="${j.id}">${maxed ? 'Again' : 'Go'}<small>⚡${j.energy}</small></button></div>`;
+        <small>🔋${j.energy} · +${j.energy * S.xp_per_energy} XP · +${j.coins}🪙 · may find <span class="drop">${esc(T[j.drop].name)}</span></small></div>
+      <button class="go ${can ? '' : 'off'}" data-act="job" data-job="${j.id}">${maxed ? 'Again' : 'Go'}<small>🔋${j.energy}</small></button></div>`;
   }).join('');
   const bossOpen = G.bossOpen(st, area.id);
   return `<section class="missions"><div class="areatabs">${tabs}</div>
     <p class="muted">${esc(area.blurb)}</p>${jobs}
-    <div class="boss ${bossOpen ? '' : 'locked'}"><div class="bossart">${bossSvg(area.boss, area.bossType)}</div>
+    <div class="boss ${bossOpen ? '' : 'locked'}"><div class="bossart">${bossPic(area.boss, area.bossType)}</div>
       <div><p class="kicker">Area boss ${TYPE_ICON[area.bossType]} ${area.bossType}</p><h3>${esc(area.boss)}</h3>
       <p>Defense <b>${fmt(area.bossDefense)}</b>. ${s.boss ? `Beaten ${s.boss}×. Fight again for a ${S.boss_redrop_pct}% chance of another ${esc(T[area.bossTitan].name)}.` : `Beat it to win <b>${esc(T[area.bossTitan].name)}</b> (${T[area.bossTitan].rarity}) and open the next area.`}</p>
-      ${bossOpen ? `<button class="big" data-act="boss">Fight ⚡${area.bossEnergy}</button>` : '<p class="muted">Finish all four jobs once to face the boss.</p>'}</div></div>
+      ${bossOpen ? `<button class="big" data-act="boss">Fight 🔋${area.bossEnergy}</button>` : '<p class="muted">Finish all four jobs once to face the boss.</p>'}</div></div>
   </section>`;
 };
 
@@ -175,7 +189,7 @@ screens.battle = () => {
       const lead = side[0];
       const est = mine.reduce((s, c) => s + c.value * (G.beats(c.type, lead.type) ? 1 + S.type_bonus_pct / 100 : 1), 0);
       const odds = est > p * 1.15 ? 'easy' : est > p * 0.95 ? 'close' : 'tough';
-      return `<div class="rival"><div class="rlead">${titanSvg(T[lead.id], {})}</div><div class="rinfo"><b>${esc(m.name)}</b>
+      return `<div class="rival"><div class="rlead">${titanPic(T[lead.id], {})}</div><div class="rinfo"><b>${esc(m.name)}</b>
         <small>Lead: ${TYPE_ICON[lead.type]} ${lead.type} · ${side.length} Titans · 🛡️ ${fmt(p)}</small><small>Won ${rec.w} · Lost ${rec.l} · <span class="odds ${odds}">${odds}</span></small></div>
         <button class="go ${st.stamina >= S.battle_stamina ? '' : 'off'}" data-act="fight" data-gang="${g.id}" data-m="${i}">Fight<small>💪${S.battle_stamina}</small></button></div>`;
     }).join('')}</div>`).join('');
@@ -193,7 +207,7 @@ function sortedCards(list) {
 function filtered() { return st.cards.filter(c => ui.filter === 'all' || T[c.id].type === ui.filter); }
 function sortBar() {
   return `<div class="sortbar"><select data-act="sort">${['power', 'rarity', 'name'].map(k => `<option ${ui.sort === k ? 'selected' : ''} value="${k}">Sort: ${k}</option>`).join('')}</select>
-    <select data-act="filter">${['all', ...C.types].map(k => `<option ${ui.filter === k ? 'selected' : ''} value="${k}">${k === 'all' ? 'All types' : TYPE_ICON[k] + ' ' + k}</option>`).join('')}</select></div>`;
+    <select data-act="filter">${['all', ...C.types].map(k => `<option ${ui.filter === k ? 'selected' : ''} value="${k}">${k === 'all' ? 'All types' : k}</option>`).join('')}</select></div>`;
 }
 
 screens.titans = () => {
@@ -234,7 +248,7 @@ function boltScreen() {
   const pairs = G.mk2Ready(st);
   const mk = pairs.map(([a, b]) => {
     const c = G.card(st, a), chk = G.canMk2(st, a, b);
-    return `<div class="panel hot mk"><div class="mkart">${titanSvg(T[c.id], { mk2: true, bg: true })}</div><div><b>${esc(T[c.id].name)} Mk II</b><p class="muted">Two max-level copies bolt into one Mk II: ${S.mk2_stat_pct}% stats at level 1 and ${S.mk2_extra_levels} more levels to grow. Costs ${fmt(G.C.rarities[T[c.id].rarity].mk2_coins)}🪙.</p>
+    return `<div class="panel hot mk"><div class="mkart">${titanPic(T[c.id], { mk2: true, bg: true })}</div><div><b>${esc(T[c.id].name)} Mk II</b><p class="muted">Two max-level copies bolt into one Mk II: ${S.mk2_stat_pct}% stats at level 1 and ${S.mk2_extra_levels} more levels to grow. Costs ${fmt(G.C.rarities[T[c.id].rarity].mk2_coins)}🪙.</p>
       <button class="big ${chk.ok ? '' : 'off'}" data-act="mk2" data-a="${a}" data-b="${b}">Make Mk II</button>${chk.ok ? '' : `<small class="bad">${esc(chk.why)}</small>`}</div></div>`;
   }).join('');
   const base = G.card(st, ui.base);
@@ -276,7 +290,7 @@ function settingsHtml() {
       <li>⚔️ <b>Battles</b> spend stamina: your attack deck's Attack against a rival's defense deck.</li>
       <li>✊ beats ⚙️, ⚙️ beats ⚡, ⚡ beats ✊: +${S.type_bonus_pct}% against the rival's lead.</li>
       <li>🔧 <b>Bolt-on</b> spare Titans to level one up. Two max-level copies make a <b>Mk II</b>.</li>
-      <li>⚡💪 refill on their own; a level-up fills both. Check in every hour or two.</li></ul></div>
+      <li>🔋💪 refill on their own; a level-up fills both. Check in every hour or two.</li></ul></div>
     <div class="panel"><label class="switch ${ui.showFast || st.fast ? '' : 'hidden'}"><input type="checkbox" data-act="fast" ${st.fast ? 'checked' : ''}> Fast clock (timers ${S.fast_clock}× faster, for testing)</label>
       <button class="ghost danger" data-act="reset">Start over</button></div>
     <p class="muted center" data-act="ver">Scrapyard Titans · Milestone 1 · no real money, ever</p>
@@ -284,34 +298,128 @@ function settingsHtml() {
 }
 
 // --------------------------------------------------------------------------------------------------------- battle show
+// The fight is played out step by step from r.steps (game.js): the rival's Titans line up, yours join one at a
+// time and each adds its Attack to your total, then every bonus is shown and added (type bonus, abilities that fired,
+// anything the other side took away), and only then the result is stamped. A tap anywhere skips to the result.
+// The result itself was decided before any of this is shown; closing the sheet early changes nothing.
+let clashSkip = null;
 function clash(r, title, rewards) {
-  const side = (list, cls) => `<div class="cl ${cls}">${list.map(c => `<div class="mini ${c.fired ? 'fired' : ''} ${c.bonus ? 'bonus' : ''}">
-    ${c.boss ? bossSvg(title, c.type) : titanSvg(T[c.id], { mk2: c.mk2 })}<small>${fmt(c.total ?? c.value)}</small>
-    ${c.fired ? `<em>${esc(T[c.id].ability.name)}!</em>` : ''}${c.bonus ? '<u>+type</u>' : ''}</div>`).join('')}</div>`;
-  modal(`<div class="clash"><p class="kicker">${esc(title)}</p>
-    ${side(r.defCards, 'them')}
-    <div class="totals"><span class="a">⚔️ <b data-count="${r.attack}">0</b></span><span class="vs">vs</span><span class="d">🛡️ <b data-count="${r.defense}">0</b></span></div>
-    ${side(r.atkCards, 'us')}
+  const isBoss = r.defCards.some(x => x.boss);
+  const nameOf = c => (c.boss ? title : T[c.id].name + (c.mk2 ? ' Mk II' : ''));
+  const mini = (c, side, i) => `<div class="mini wait" data-side="${side}" data-i="${i}">${c.boss ? bossPic(title, c.type) : titanPic(T[c.id], { mk2: c.mk2 })}<small>${fmt(c.value)}</small></div>`;
+  modal(`<div class="clash" data-act="skipclash"${isBoss ? ' data-boss="1"' : ''}><p class="kicker">${esc(title)}</p>
+    <div class="cl them">${r.defCards.map((c, i) => mini(c, 'd', i)).join('')}</div>
+    <div class="totals"><div class="tot a"><small>Your attack</small><span>⚔️<b data-total="a">0</b></span></div><em>VS</em>
+      <div class="tot d"><small>${isBoss ? 'Boss' : 'Rival'} defense</small><span><b data-total="d">0</b>🛡️</span></div>
+      <div class="tug"><i></i></div></div>
+    <div class="cl us">${r.atkCards.map((c, i) => mini(c, 'a', i)).join('')}</div>
+    <p class="note">&nbsp;</p>
     <div class="stamp ${r.win ? 'win' : 'loss'}">${r.win ? 'WIN!' : 'LOST'}</div>
-    <p class="rewards">${rewards}</p><button class="big" data-act="close">OK</button></div>`, 'battle');
-  const els = [...document.querySelectorAll('.clash [data-count]')];
-  const start = performance.now(), dur = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 1100;
+    <p class="rewards">${rewards}</p><button class="big" data-act="close">OK</button><p class="skip">Tap to skip</p></div>`, 'battle');
   const box = document.querySelector('.clash');
-  let landed = false;
-  const done = () => { // the counts land: stamp the result, with a clash flash and a shake (once)
-    const c = document.querySelector('.clash');
-    if (!c || c !== box || landed) return;
-    landed = true; c.classList.add('done');
-    FX.impact(r.win, r.defCards.some(x => x.boss));
+  if (!box || !box.querySelector) return;
+  const totEl = { a: box.querySelector('[data-total=a]'), d: box.querySelector('[data-total=d]') };
+  const note = box.querySelector('.note'), tug = box.querySelector('.tug i');
+  const minis = { a: [...box.querySelectorAll('.mini[data-side=a]')], d: [...box.querySelectorAll('.mini[data-side=d]')] };
+  const cards = { a: r.atkCards, d: r.defCards }, tot = { a: 0, d: 0 }, per = { a: r.atkCards.map(() => 0), d: r.defCards.map(() => 0) };
+  const sign = { a: '⚔️', d: '🛡️' };
+  let at = 0, ended = false, timer = 0;
+  const live = () => !ended && document.querySelector('.clash') === box;
+  const say = html => { note.innerHTML = icons(html); };
+  const label = (side, i) => { const s = minis[side][i] && minis[side][i].querySelector('small'); if (s) s.textContent = fmt(per[side][i]); };
+  const badge = (el, text, cls) => { if (el && !el.querySelector('.' + cls)) el.insertAdjacentHTML('beforeend', `<u class="${cls}">${esc(text)}</u>`); };
+  const again = (el, cls) => { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); };   // restart a CSS animation
+  const tween = {};
+  const show = (side, from, anim) => {
+    const sum = tot.a + tot.d;
+    tug.style.width = (sum ? 100 * tot.a / sum : 50) + '%';
+    box.classList.toggle('ahead', tot.a > tot.d);
+    const el = totEl[side], to = tot[side], id = (tween[side] = (tween[side] || 0) + 1);
+    if (!anim) { el.textContent = fmt(to); return; }
+    again(el.parentNode, 'bump');
+    const t0 = performance.now();
+    const step = t => {
+      if (!live() || tween[side] !== id) return;
+      const k = Math.min(1, (t - t0) / 300);
+      el.textContent = fmt(Math.round(from + (to - from) * k));
+      if (k < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+    setTimeout(() => { if (live() && tween[side] === id) el.textContent = fmt(to); }, 340);   // if animation frames are paused
   };
-  const step = t => {
-    const k = Math.min(1, (t - start) / dur);
-    els.forEach(el => { el.textContent = fmt(Math.round(+el.dataset.count * (1 - Math.pow(1 - k, 3)))); });
-    if (k < 1) requestAnimationFrame(step); else done();
+  // a number that lifts off a Titan and flies into a total
+  const fly = (from, to, text, cls) => {
+    if (!from || !from.animate) return;
+    // where the Titan sits in the sheet (its layout place: it may be mid-jump), and where the total is
+    const b = box.getBoundingClientRect(), t = to.getBoundingClientRect();
+    const x = from.offsetLeft + from.offsetWidth / 2, y = from.offsetTop + from.offsetHeight * 0.4;
+    const c = document.createElement('div');
+    c.className = 'chip ' + cls; c.textContent = text;
+    c.style.left = x + 'px'; c.style.top = y + 'px';
+    box.appendChild(c);
+    const dx = t.left + t.width / 2 - b.left - x, dy = t.top + t.height / 2 - b.top - y;
+    c.animate([{ transform: 'translate(-50%, -50%) scale(.5)', opacity: 0 }, { transform: 'translate(-50%, -110%) scale(1.2)', opacity: 1, offset: 0.22 },
+      { transform: 'translate(-50%, -110%) scale(1.1)', opacity: 1, offset: 0.5 }, { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(.6)`, opacity: 0.85 }],
+      { duration: 620, easing: 'ease-in-out' });
+    setTimeout(() => c.remove(), 600);
   };
-  requestAnimationFrame(step);
-  // a phone that pauses animation frames (background tab, low power) still shows the result
-  setTimeout(() => { els.forEach(el => { el.textContent = fmt(+el.dataset.count); }); done(); }, dur + 300);
+  const play = (side, s, anim) => {
+    const other = side === 'a' ? 'd' : 'a', from = tot[side], cut = side === 'a' ? 'hurt' : 'good', gain = side === 'a' ? 'good' : 'hurt';
+    if (s.k === 'base') {
+      const el = minis[side][s.i];
+      el.classList.remove('wait'); per[side][s.i] = s.add; label(side, s.i);
+      if (anim) { el.classList.add('enter'); fly(el, totEl[side], '+' + fmt(s.add), side === 'a' ? 'us' : 'them'); FX.land(el, isBoss && side === 'd'); }
+      say(side === 'a' ? `<b>${esc(nameOf(cards.a[s.i]))}</b> joins the fight: ⚔️ <b>+${fmt(s.add)}</b>`
+        : `<b>${esc(nameOf(cards.d[s.i]))}</b> ${isBoss ? 'blocks the way' : 'lines up'}: 🛡️ <b>+${fmt(s.add)}</b>`);
+    } else if (s.k === 'type') {
+      s.per.forEach(([i, add], n) => {
+        const el = minis[side][i];
+        el.classList.add('bonus'); badge(el, `+${s.pct}%`, 'type'); per[side][i] += add; label(side, i);
+        if (anim) { again(el, 'pulse'); setTimeout(() => { if (live()) fly(el, totEl[side], '+' + fmt(add), 'good'); }, n * 110); }
+      });
+      const mine = cards[side][s.per[0][0]].type;
+      say(`Type bonus: ${TYPE_ICON[mine]} ${mine} beats ${TYPE_ICON[r.leadType]} ${r.leadType}, <b>+${s.pct}%</b>: ⚔️ <b class="good">+${fmt(s.add)}</b>`);
+    } else if (s.k === 'boost') {
+      const src = minis[side][s.i];
+      src.classList.add('fired'); badge(src, s.name + '!', 'abil');
+      s.per.forEach(([j, add], n) => {
+        const el = minis[side][j];
+        per[side][j] += add; label(side, j);
+        if (anim) { again(el, 'pulse'); setTimeout(() => { if (live()) fly(el, totEl[side], '+' + fmt(add), gain); }, n * 110); }
+      });
+      say(`<b>${esc(nameOf(cards[side][s.i]))}</b> fires <b>${esc(s.name)}</b>, +${s.pct}%: ${sign[side]} <b class="${gain}">+${fmt(s.add)}</b>`);
+    } else if (s.k === 'weaken') {
+      const src = minis[other][s.from];
+      if (src) { src.classList.add('fired'); badge(src, s.name + '!', 'abil'); if (anim) fly(src, totEl[side], '−' + fmt(-s.add), cut); }
+      say(`<b>${esc(nameOf(cards[other][s.from]))}</b> fires <b>${esc(s.name)}</b>, −${s.pct}% ${side === 'a' ? 'to your attack' : 'to their defense'}: ${sign[side]} <b class="${cut}">−${fmt(-s.add)}</b>`);
+    }
+    tot[side] += s.add;
+    show(side, from, anim);
+  };
+  // the order things are shown in, and how long each stays up before the next
+  const queue = [];
+  const add = (side, kind, wait) => r.steps[side === 'a' ? 'attack' : 'defense'].filter(s => s.k === kind).forEach(s => queue.push({ side, s, wait }));
+  add('d', 'base', isBoss ? 800 : 190); add('a', 'base', 500); add('a', 'type', 1100); add('a', 'boost', 1100); add('d', 'boost', 1100);
+  add('a', 'weaken', 1100); add('d', 'weaken', 1100);
+  const finish = () => {
+    if (!live()) return;
+    clearTimeout(timer);
+    while (at < queue.length) { const x = queue[at++]; play(x.side, x.s, false); }
+    ended = true;   // stops any number still counting
+    totEl.a.textContent = fmt(r.attack); totEl.d.textContent = fmt(r.defense);
+    say(`⚔️ <b>${fmt(r.attack)}</b> ${r.win ? 'beats' : 'does not beat'} 🛡️ <b>${fmt(r.defense)}</b>`);
+    box.classList.add('done');
+    FX.impact(r.win, isBoss);
+  };
+  const next = () => {
+    if (!live()) return;
+    if (at >= queue.length) { timer = setTimeout(finish, 650); return; }
+    const x = queue[at++];
+    play(x.side, x.s, true);
+    timer = setTimeout(next, x.wait);
+  };
+  clashSkip = finish;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) finish(); else timer = setTimeout(next, 380);
 }
 
 // ------------------------------------------------------------------------------------------------------------- actions
@@ -319,13 +427,13 @@ function render() {
   $('#tabs').hidden = !st;
   if (!st) { welcome(); return; }
   bar();
-  $('#screen').innerHTML = screens[ui.tab]();
+  $('#screen').innerHTML = icons(screens[ui.tab]());
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === ui.tab));
 }
 
 function welcome() {
   $('#bar').innerHTML = '';
-  $('#screen').innerHTML = `<section class="welcome"><div class="leadart">${titanSvg(T.gramps, { bg: true })}</div>
+  $('#screen').innerHTML = `<section class="welcome"><div class="leadart">${titanPic(T.gramps, { bg: true })}</div>
     <h1>Scrapyard Titans</h1><p>The Heap is a junkyard the size of a continent. Scrappers build fighting robots, called <b>Titans</b>, out of salvage.</p>
     <p>You have a yard, five rusty Titans and a crate of scrap. Run salvage missions, beat rival gangs, bolt your Titans into something better.</p>
     <button class="big" data-act="start">Start my yard</button>
@@ -368,6 +476,7 @@ const act = {
     levelUpNote(r.levelUps);
   },
   bossreveal() { act._boss(); },
+  skipclash() { if (clashSkip) clashSkip(); },
   fight(d) {
     const r = G.attackRival(st, d.gang, +d.m, now()); save();
     if (!r.ok) { toast(r.why); return; }
@@ -460,7 +569,7 @@ const act = {
 
 function floaty(el, text) {
   const f = document.createElement('div');
-  f.className = 'floaty'; f.textContent = text;
+  f.className = 'floaty'; f.innerHTML = icons(text);
   el.appendChild(f);
   setTimeout(() => f.remove(), 1200);
 }
@@ -490,6 +599,13 @@ setInterval(() => {
 }, 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && st) { G.tick(st, now()); save(); render(); } });
 window.addEventListener('pagehide', save);
+
+// a 3D picture that fails to load is swapped for the flat drawing of the same Titan
+document.addEventListener('error', e => {
+  const el = e.target;
+  if (el && el.tagName === 'IMG' && el.dataset && el.dataset.fb) { const flat = flatFallback(el, T); if (flat) el.outerHTML = flat; }
+}, true);
+document.querySelectorAll('#tabs button span').forEach(sp => { sp.innerHTML = icons(sp.textContent); });
 
 FX.background();
 if (st) {
