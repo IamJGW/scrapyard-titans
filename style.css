@@ -336,3 +336,8 @@ body.fx-on { background: transparent; } /* html keeps the colour; the junkyard s
 @keyframes fx-win { 50% { text-shadow: 0 0 22px #6fd36fcc, 0 0 4px #fff, 0 3px 0 #1c4a1c; } }
 
 @media (prefers-reduced-motion: reduce) { #fxbg .fx-row { transform: none; } }
+
+/* Phone width: the small buttons are at least 40 px tall. */
+@media (max-width: 600px) {
+  #screen button, #modal button { min-height: 40px; }
+}
